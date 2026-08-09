@@ -197,7 +197,7 @@ pub async fn auth_handler(
     // Check if user can access registry
     if !user.can_access_registry() {
         warn!("User '{}' does not have Game permission", username);
-        return create_error_response(StatusCode::FORBIDDEN, "Access denied");
+        return create_error_response(StatusCode::UNAUTHORIZED, "Access denied");
     }
 
     // Check scope permissions if specified
@@ -236,7 +236,7 @@ pub async fn auth_handler(
             // For readonly user, only allow `pull` action
             if user.is_readonly() && actions.iter().any(|action| *action != "pull") {
                 warn!("Readonly user '{}' requested non-pull actions", username);
-                return create_error_response(StatusCode::FORBIDDEN, "Access denied");
+                return create_error_response(StatusCode::UNAUTHORIZED, "Access denied");
             }
 
             // Special handling for library scope
@@ -247,7 +247,7 @@ pub async fn auth_handler(
                         "User '{}' does not have DevOps permission for library write",
                         username
                     );
-                    return create_error_response(StatusCode::FORBIDDEN, "Access denied");
+                    return create_error_response(StatusCode::UNAUTHORIZED, "Access denied");
                 }
 
                 let mut scope_parts_clone = scope_parts.clone();
