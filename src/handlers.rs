@@ -8,7 +8,7 @@ use tracing::{debug, error, info, warn};
 
 use crate::{
     auth::{generate_token, parse_basic_auth, verify_password},
-    models::AuthRequest,
+    models::{AuthRequest, UserSource},
     registry::proxy_request,
     AppState,
 };
@@ -263,7 +263,7 @@ pub async fn auth_handler(
                 // Check if user is admin of the specified game scope
                 match state.database.get_game_by_namespace(namespace).await {
                     Ok(Some(game)) => {
-                        if !game.is_admin(user.id) {
+                        if user.source == UserSource::Database && !game.is_admin(user.id) {
                             warn!(
                                 "User '{}' is not admin of game {}: {}",
                                 username, game.id, game.bucket
