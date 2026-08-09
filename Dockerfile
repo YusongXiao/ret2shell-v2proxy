@@ -16,7 +16,7 @@ RUN cargo build --bin r2s-v2proxy --release --target x86_64-unknown-linux-musl &
 
 FROM alpine:latest AS healthcheck
 
-RUN apk add --no-cache clang lld upx make sudo
+RUN apk add --no-cache clang lld g++ upx make sudo
 WORKDIR /app
 COPY healthcheck/ .
 RUN make ultra && make install
