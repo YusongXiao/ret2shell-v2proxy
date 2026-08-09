@@ -12,7 +12,7 @@ server   = "localhost:5000"
 [database]
 host     = '127.0.0.1'
 port     = 5432
-ssl_mode = 'disable' # disable, allow, prefer, require, verify-ca, verify-full
+ssl_mode = 'disable'               # disable, allow, prefer, require, verify-ca, verify-full
 user     = 'ret2shell'
 password = 'P@ssw02dInD3v3l0pm3nt'
 db       = 'ret2shell'
