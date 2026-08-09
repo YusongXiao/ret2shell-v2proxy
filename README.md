@@ -12,7 +12,7 @@ Command `docker login` is supported.
 
 ## Deployment
 
-You need to pass `config.toml` to `/etc/passwd`, and ensure the database and registry can be visited.
+You need to pass `config.toml` to `/etc/ret2shell`, and ensure the database and registry can be visited.
 
 ```yaml
 
