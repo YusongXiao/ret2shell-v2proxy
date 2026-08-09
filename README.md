@@ -14,6 +14,14 @@ Command `docker login` is supported.
 
 You need to pass `config.toml` to `/etc/ret2shell`, and ensure the database and registry can be visited.
 
+Optionally mount `/etc/ret2shell/registry.htpasswd` alongside it. Each non-empty line must be `username:$...` in Bcrypt format. These users are independent of the database and only have **read-only** permission. This may help pull images in Kubernetes clusters or other CI/CD pipelines.
+
+You can use the following command to generate a htpasswd line for a user:
+
+```bash
+htpasswd -Bn <username>
+```
+
 ```yaml
 
 name: ret2shell

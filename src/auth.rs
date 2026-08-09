@@ -5,16 +5,22 @@ use chrono::{Duration, Utc};
 use jsonwebtoken::{encode, EncodingKey, Header};
 use uuid::Uuid;
 
-use crate::models::{AccessEntry, AuthRequest, AuthResponse, Claims, User};
+use crate::models::{AccessEntry, AuthRequest, AuthResponse, Claims, User, UserSource};
 
-pub fn verify_password(password: &str, hash: &str) -> Result<bool> {
-    let parsed_hash =
-        PasswordHash::new(hash).map_err(|e| anyhow!("Failed to parse password hash: {}", e))?;
-    let argon2 = Argon2::default();
+pub fn verify_password(password: &str, hash: &str, source: UserSource) -> Result<bool> {
+    match source {
+        UserSource::Database => {
+            let parsed_hash = PasswordHash::new(hash)
+                .map_err(|e| anyhow!("Failed to parse Argon2 password hash: {}", e))?;
+            let argon2 = Argon2::default();
 
-    match argon2.verify_password(password.as_bytes(), &parsed_hash) {
-        Ok(()) => Ok(true),
-        Err(_) => Ok(false),
+            match argon2.verify_password(password.as_bytes(), &parsed_hash) {
+                Ok(()) => Ok(true),
+                Err(_) => Ok(false),
+            }
+        }
+        UserSource::Htpasswd => bcrypt::verify(password, hash)
+            .map_err(|e| anyhow!("Failed to verify bcrypt password: {}", e)),
     }
 }
 
@@ -82,5 +88,31 @@ pub fn parse_basic_auth(auth_header: &str) -> Option<(String, String)> {
         Some((parts[0].to_string(), parts[1].to_string()))
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use argon2::{password_hash::SaltString, Argon2, PasswordHasher};
+
+    #[test]
+    fn verifies_argon2_database_passwords() {
+        let salt = SaltString::encode_b64(b"fixed salt").unwrap();
+        let hash = Argon2::default()
+            .hash_password(b"secret", &salt)
+            .unwrap()
+            .to_string();
+
+        assert!(verify_password("secret", &hash, UserSource::Database).unwrap());
+        assert!(!verify_password("wrong", &hash, UserSource::Database).unwrap());
+    }
+
+    #[test]
+    fn verifies_bcrypt_htpasswd_passwords() {
+        let hash = bcrypt::hash("secret", 4).unwrap();
+
+        assert!(verify_password("secret", &hash, UserSource::Htpasswd).unwrap());
+        assert!(!verify_password("wrong", &hash, UserSource::Htpasswd).unwrap());
     }
 }

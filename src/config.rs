@@ -46,19 +46,22 @@ pub struct ServerConfig {
     pub port: u16,
 }
 
+pub const RET2SHELL_CONFIG_PATH: &str = "/etc/ret2shell/config.toml";
+
 impl Config {
     pub async fn load() -> Result<Self> {
         // Try to load from current directory first
         let mut config: Config = if Path::new("config.toml").exists() {
             let content = fs::read_to_string("config.toml").await?;
             toml::from_str(&content)?
-        } else if Path::new("/etc/ret2shell/config.toml").exists() {
+        } else if Path::new(RET2SHELL_CONFIG_PATH).exists() {
             // Try to load from /etc/ret2shell/config.toml
-            let content = fs::read_to_string("/etc/ret2shell/config.toml").await?;
+            let content = fs::read_to_string(RET2SHELL_CONFIG_PATH).await?;
             toml::from_str(&content)?
         } else {
             anyhow::bail!(
-                "Config file not found in current directory or /etc/ret2shell/config.toml"
+                "Config file not found in current directory or {}",
+                RET2SHELL_CONFIG_PATH
             );
         };
 

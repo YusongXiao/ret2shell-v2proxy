@@ -2,6 +2,7 @@ mod auth;
 mod config;
 mod database;
 mod handlers;
+mod htpasswd;
 mod logging;
 mod middleware;
 mod models;
@@ -22,6 +23,7 @@ use crate::{
     config::Config,
     database::Database,
     handlers::{auth_handler, health_check, proxy_handler, registry_v2_check},
+    htpasswd::Htpasswd,
     middleware::AuthMiddleware,
 };
 
@@ -35,6 +37,9 @@ async fn main() -> Result<()> {
     // Load configuration
     let config = Config::load().await?;
     info!("Configuration loaded successfully");
+
+    let htpasswd = Htpasswd::load().await?;
+    info!("Htpasswd authentication enabled");
 
     // Check if registry is enabled
     if !config.cluster.registry.enabled {
@@ -50,6 +55,7 @@ async fn main() -> Result<()> {
     let app_state = Arc::new(AppState {
         config: config.clone(),
         database,
+        htpasswd,
     });
 
     // Build the application
@@ -74,6 +80,7 @@ async fn main() -> Result<()> {
 pub struct AppState {
     pub config: Config,
     pub database: Database,
+    pub htpasswd: Htpasswd,
 }
 
 async fn build_app(state: Arc<AppState>) -> Router {

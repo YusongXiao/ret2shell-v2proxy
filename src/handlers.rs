@@ -136,24 +136,37 @@ pub async fn auth_handler(
 
     debug!("Authentication attempt for user: {}", username);
 
-    // Get user from database
-    let user = match state.database.get_user_by_username(&username).await {
+    let user = match state.htpasswd.user(&username).await {
         Ok(Some(user)) => user,
-        Ok(None) => {
-            warn!("User not found: {}", username);
-            return create_error_response(StatusCode::UNAUTHORIZED, "Invalid username or password");
-        }
         Err(e) => {
-            error!("Database error while getting user: {}", e);
+            error!("Htpasswd error while getting user {}: {}", username, e);
             return create_error_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "Service temporarily unavailable",
             );
         }
+        // If not found in htpasswd, check the database
+        Ok(None) => match state.database.get_user_by_username(&username).await {
+            Ok(Some(user)) => user,
+            Ok(None) => {
+                warn!("User not found: {}", username);
+                return create_error_response(
+                    StatusCode::UNAUTHORIZED,
+                    "Invalid username or password",
+                );
+            }
+            Err(e) => {
+                error!("Database error while getting user {}: {}", username, e);
+                return create_error_response(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Service temporarily unavailable",
+                );
+            }
+        },
     };
 
     // Verify password
-    let password_valid = match verify_password(&password, &user.password) {
+    let password_valid = match verify_password(&password, &user.password, user.source) {
         Ok(valid) => valid,
         Err(e) => {
             error!("Password verification error: {}", e);
@@ -214,25 +227,27 @@ pub async fn auth_handler(
                 return create_error_response(StatusCode::BAD_REQUEST, "Invalid request format");
             }
 
+            let actions: Vec<&str> = if scope_parts.len() >= 3 {
+                scope_parts[2].split(',').collect()
+            } else {
+                vec![]
+            };
+
+            // For readonly user, only allow `pull` action
+            if user.is_readonly() && actions.iter().any(|action| *action != "pull") {
+                warn!("Readonly user '{}' requested non-pull actions", username);
+                return create_error_response(StatusCode::FORBIDDEN, "Access denied");
+            }
+
             // Special handling for library scope
             if namespace == "library" {
                 // For library scope, check if user has required permissions
-                let actions: Vec<&str> = if scope_parts.len() >= 3 {
-                    scope_parts[2].split(',').collect()
-                } else {
-                    vec![]
-                };
-
-                let has_write_action = actions
-                    .iter()
-                    .any(|&action| action == "push" || action == "pull,push");
-
-                if has_write_action && !user.can_write_library() {
+                if actions.contains(&"push") && !user.can_write_library() {
                     warn!(
                         "User '{}' does not have DevOps permission for library write",
                         username
                     );
-                    return create_error_response(StatusCode::UNAUTHORIZED, "Access denied");
+                    return create_error_response(StatusCode::FORBIDDEN, "Access denied");
                 }
 
                 let mut scope_parts_clone = scope_parts.clone();

@@ -1,7 +1,7 @@
 use axum::{
     body::Body,
     extract::{Path, State},
-    http::{Request, StatusCode},
+    http::{Method, Request, StatusCode},
     middleware::Next,
     response::Response,
 };
@@ -14,7 +14,23 @@ use crate::{
     AppState,
 };
 
+macro_rules! required_action {
+    ($method:expr) => {
+        if $method == Method::GET || $method == Method::HEAD {
+            "pull"
+        } else {
+            "push"
+        }
+    };
+}
+
 pub struct AuthMiddleware;
+
+macro_rules! includes {
+    ($vec:expr, $item:expr) => {
+        $vec.iter().any(|x| x == $item)
+    };
+}
 
 impl AuthMiddleware {
     pub async fn scope_admin_required(
@@ -32,6 +48,14 @@ impl AuthMiddleware {
         if repository == "_" {
             return Err(StatusCode::FORBIDDEN);
         }
+
+        // Library is not a game namespace and therefore is not present in the
+        // game table. Handle it before looking up a game.
+        if namespace == "library" {
+            return Self::library_access_required(State(state), Path(params), request, next).await;
+        }
+
+        let required_action = required_action!(request.method());
 
         let mut request = request;
 
@@ -72,18 +96,11 @@ impl AuthMiddleware {
         let repo = format!("{}/{}", namespace, repository);
         debug!("Checking scope admin permission for scope: {}", repo);
 
-        // Special handling for library scope
-        if namespace == "library" {
-            return Self::library_access_required(State(state), Path(params), request, next).await;
-        }
-
         // Check JWT token
         let auth_header = request.headers().get("authorization");
         if let Some(auth_header) = auth_header {
             if let Ok(auth_str) = auth_header.to_str() {
-                if auth_str.starts_with("Bearer ") {
-                    let token = &auth_str[7..];
-
+                if let Some(token) = auth_str.strip_prefix("Bearer ") {
                     // Verify JWT token
                     let mut validation = Validation::default();
                     validation.validate_aud = false; // Don't validate audience
@@ -99,8 +116,9 @@ impl AuthMiddleware {
                             // Check if user has permission for this scope
                             let has_scope_permission =
                                 token_data.claims.access.iter().any(|access| {
-                                    access.name.starts_with(&format!("{}/", repo))
-                                        || access.name == repo
+                                    (access.name.starts_with(&format!("{}/", repo))
+                                        || access.name == repo)
+                                        && includes!(access.actions, required_action)
                                 });
 
                             if !has_scope_permission {
@@ -151,6 +169,8 @@ impl AuthMiddleware {
             return Err(StatusCode::FORBIDDEN);
         }
 
+        let required_action = required_action!(method);
+
         let mut request = request;
         // if no namespace, add 'library' to namespace
         match params.get("namespace") {
@@ -178,9 +198,7 @@ impl AuthMiddleware {
         let auth_header = request.headers().get("authorization");
         if let Some(auth_header) = auth_header {
             if let Ok(auth_str) = auth_header.to_str() {
-                if auth_str.starts_with("Bearer ") {
-                    let token = &auth_str[7..];
-
+                if let Some(token) = auth_str.strip_prefix("Bearer ") {
                     // Verify JWT token
                     let mut validation = Validation::default();
                     validation.validate_aud = false; // Don't validate audience
@@ -199,7 +217,9 @@ impl AuthMiddleware {
                             // Check if user has permission for library operations
                             let has_library_permission =
                                 token_data.claims.access.iter().any(|access| {
-                                    access.name.starts_with("library/") || access.name == "library"
+                                    (access.name.starts_with("library/")
+                                        || access.name == "library")
+                                        && includes!(access.actions, required_action)
                                 });
 
                             if !has_library_permission {
@@ -208,24 +228,6 @@ impl AuthMiddleware {
                                     token_data.claims.sub
                                 );
                                 return Err(StatusCode::FORBIDDEN);
-                            }
-
-                            // For write operations, check if user has push permission
-                            if method != "GET" && method != "HEAD" {
-                                let has_push_permission =
-                                    token_data.claims.access.iter().any(|access| {
-                                        (access.name.starts_with("library/")
-                                            || access.name == "library")
-                                            && access.actions.contains(&"push".to_string())
-                                    });
-
-                                if !has_push_permission {
-                                    warn!(
-                                        "User '{}' does not have push permission for library",
-                                        token_data.claims.sub
-                                    );
-                                    return Err(StatusCode::FORBIDDEN);
-                                }
                             }
 
                             debug!(

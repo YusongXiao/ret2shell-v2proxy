@@ -51,6 +51,13 @@ pub struct User {
     pub permissions: Vec<i32>,
     pub hidden: bool,
     pub banned: bool,
+    pub source: UserSource,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UserSource {
+    Database,
+    Htpasswd,
 }
 
 impl<'r> FromRow<'r, sqlx::postgres::PgRow> for User {
@@ -79,6 +86,7 @@ impl<'r> FromRow<'r, sqlx::postgres::PgRow> for User {
             permissions,
             hidden: row.try_get("hidden")?,
             banned: row.try_get("banned")?,
+            source: UserSource::Database,
         })
     }
 }
@@ -89,15 +97,33 @@ impl User {
     }
 
     pub fn can_authenticate(&self) -> bool {
-        self.has_permission(Permission::Verified) && !self.banned
+        match self.source {
+            UserSource::Database => self.has_permission(Permission::Verified) && !self.banned,
+            UserSource::Htpasswd => true,
+        }
     }
 
     pub fn can_access_registry(&self) -> bool {
-        self.has_permission(Permission::Game)
+        match self.source {
+            UserSource::Database => self.has_permission(Permission::Game),
+            UserSource::Htpasswd => true,
+        }
     }
 
     pub fn can_write_library(&self) -> bool {
-        self.has_permission(Permission::Game) && self.has_permission(Permission::DevOps)
+        match self.source {
+            UserSource::Database => {
+                self.has_permission(Permission::Game) && self.has_permission(Permission::DevOps)
+            }
+            UserSource::Htpasswd => false,
+        }
+    }
+
+    pub fn is_readonly(&self) -> bool {
+        match self.source {
+            UserSource::Database => false,
+            UserSource::Htpasswd => true,
+        }
     }
 }
 
