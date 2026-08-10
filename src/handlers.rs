@@ -13,11 +13,60 @@ use crate::{
     AppState,
 };
 
+const DOCKER_DISTRIBUTION_API_VERSION: &str = "registry/2.0";
+
 // Macro to get service name from environment variable
 macro_rules! get_service_name {
     () => {
         std::env::var("V2_SERVICE").unwrap_or_else(|_| "ret2shell".to_string())
     };
+}
+
+#[macro_export]
+macro_rules! get_www_auth_header {
+    ($protocol:expr, $host:expr) => {{
+        let realm = format!("{}://{}/v2/token", $protocol, $host);
+        let service_name = std::env::var("V2_SERVICE").unwrap_or_else(|_| "ret2shell".to_string());
+        format!(r#"Bearer realm="{}",service="{}""#, realm, service_name)
+    }};
+    ($headers:expr) => {{
+        let protocol = if $headers
+            .get("x-forwarded-proto")
+            .and_then(|h| h.to_str().ok())
+            .unwrap_or("http")
+            == "https"
+        {
+            "https"
+        } else {
+            "http"
+        };
+
+        let host = $headers
+            .get("x-forwarded-host")
+            .or_else(|| $headers.get("host"))
+            .and_then(|h| h.to_str().ok())
+            .unwrap_or("localhost");
+
+        let realm = format!("{}://{}/v2/token", protocol, host);
+        let service_name = std::env::var("V2_SERVICE").unwrap_or_else(|_| "ret2shell".to_string());
+        format!(r#"Bearer realm="{}",service="{}""#, realm, service_name)
+    }};
+}
+
+// Helper function to create WWW-Authenticate response
+pub fn create_www_authenticate_response(headers: &HeaderMap) -> Response {
+    let www_auth_value = get_www_auth_header!(headers);
+    let mut response = Response::new(axum::body::Body::empty());
+    *response.status_mut() = StatusCode::UNAUTHORIZED;
+    response.headers_mut().insert(
+        "WWW-Authenticate",
+        HeaderValue::from_str(&www_auth_value).unwrap(),
+    );
+    response.headers_mut().insert(
+        "Docker-Distribution-API-Version",
+        HeaderValue::from_static(DOCKER_DISTRIBUTION_API_VERSION),
+    );
+    response
 }
 
 // Helper function to create error responses
@@ -77,10 +126,7 @@ pub async fn registry_v2_check(
             .and_then(|h| h.to_str().ok())
             .unwrap_or(&default_host);
 
-        let realm = format!("{}://{}/v2/token", protocol, host);
-        let service_name = get_service_name!();
-
-        let www_auth_value = format!(r#"Bearer realm="{}",service="{}""#, realm, service_name);
+        let www_auth_value = get_www_auth_header!(protocol, host);
 
         // Return 401 with WWW-Authenticate header to trigger Docker auth flow
         let mut response = Response::new(axum::body::Body::empty());
@@ -91,7 +137,7 @@ pub async fn registry_v2_check(
         );
         response.headers_mut().insert(
             "Docker-Distribution-API-Version",
-            HeaderValue::from_static("registry/2.0"),
+            HeaderValue::from_static(DOCKER_DISTRIBUTION_API_VERSION),
         );
         return response;
     }
@@ -101,7 +147,7 @@ pub async fn registry_v2_check(
     *response.status_mut() = StatusCode::OK;
     response.headers_mut().insert(
         "Docker-Distribution-API-Version",
-        HeaderValue::from_static("registry/2.0"),
+        HeaderValue::from_static(DOCKER_DISTRIBUTION_API_VERSION),
     );
     response
 }

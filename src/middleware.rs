@@ -10,6 +10,7 @@ use std::sync::Arc;
 use tracing::{debug, error, info, warn};
 
 use crate::{
+    handlers::create_www_authenticate_response,
     models::{Claims, ProxyContext},
     AppState,
 };
@@ -154,7 +155,7 @@ impl AuthMiddleware {
 
         // No valid JWT token - reject all access
         warn!("No valid authentication for scope: {}", repo);
-        Err(StatusCode::UNAUTHORIZED)
+        Ok(create_www_authenticate_response(request.headers()))
     }
 
     pub async fn library_access_required(
@@ -255,6 +256,6 @@ impl AuthMiddleware {
 
         // No valid JWT token - reject all library access
         warn!("No valid authentication for library access");
-        Err(StatusCode::UNAUTHORIZED)
+        Ok(create_www_authenticate_response(request.headers()))
     }
 }
